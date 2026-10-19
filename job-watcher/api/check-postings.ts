@@ -34,7 +34,7 @@ async function fetchAllSources(): Promise<{
   sourceErrors: Record<string, string>;
 }> {
   const sources: { name: string; fetch: () => Promise<Posting[]> }[] = [
-    { name: "jasoseol", fetch: () => jasoseol.fetchAllPostings() },
+    { name: "jasoseol", fetch: () => jasoseol.fetchAllWatchedPostings() },
     { name: "saramin", fetch: () => saramin.fetchAllPostings() },
   ];
 

@@ -20,6 +20,14 @@ export const SEARCH_URL =
   "&dutyGroupIds=160%2C164%2C165%2C166%2C170%2C171%2C176%2C177%2C178%2C179%2C180%2C181%2C182" +
   "&excludeClosed=true";
 
+// 공공기관(공기업) 공고는 IT 직군 필터 없이 따로 한 번 더 조회한다(2026-10-19). 공공기관 청년인턴은
+// 직무가 "사무"/"경영지원"/"기술"처럼 올라와 IT 직군(dutyGroupIds)에 안 걸려 위 SEARCH_URL만으로는
+// 빠진다(실제로 체험형 청년인턴 2건이 빠졌음). 공공기관은 마감 제외 기준 15건 안팎이라 노이즈가 작다.
+export const PUBLIC_SEARCH_URL =
+  "https://jasoseol.com/search?division=1%2C3%2C4" +
+  "&businessTypes=public_institution" +
+  "&excludeClosed=true";
+
 const PER_PAGE = 100;
 // 현재 필터는 46건(2026-10-03)이라 1페이지(perPage=100)로 충분하지만, 나중에 늘어날 경우를
 // 대비한 페이지네이션 안전장치 -- 응답 구조가 깨져도 무한루프에 빠지지 않게 상한을 둔다.
@@ -115,4 +123,17 @@ export async function fetchAllPostings(
   }
 
   return collected.map(normalize);
+}
+
+// 일반 필터(SEARCH_URL) + 공공기관 전체(PUBLIC_SEARCH_URL)를 합치고 공고 id로 중복을 없앤다.
+export async function fetchAllWatchedPostings(): Promise<Posting[]> {
+  const [main, pub] = await Promise.all([
+    fetchAllPostings(SEARCH_URL),
+    fetchAllPostings(PUBLIC_SEARCH_URL),
+  ]);
+  const byId = new Map<number, Posting>();
+  for (const posting of [...main, ...pub]) {
+    if (!byId.has(posting.id)) byId.set(posting.id, posting);
+  }
+  return [...byId.values()];
 }

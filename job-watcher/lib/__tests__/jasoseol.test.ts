@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fetchAllPostings } from "../jasoseol.js";
+import {
+  PUBLIC_SEARCH_URL,
+  SEARCH_URL,
+  fetchAllPostings,
+  fetchAllWatchedPostings,
+} from "../jasoseol.js";
 
 // jasoseol.com's raw API shape (pre-normalization) -- distinct from the
 // project's shared `Posting` type, which is what fetchAllPostings returns.
@@ -139,5 +144,24 @@ describe("fetchAllPostings", () => {
     await expect(
       fetchAllPostings("https://jasoseol.com/search?x=1"),
     ).rejects.toThrow(/__NEXT_DATA__/);
+  });
+});
+
+describe("fetchAllWatchedPostings", () => {
+  it("merges the main and public-institution searches and dedupes by id", async () => {
+    const fetchMock = vi.fn().mockImplementation(async (url: string) => {
+      const postings = url.startsWith(PUBLIC_SEARCH_URL)
+        ? [makeRawPosting({ id: 1 }), makeRawPosting({ id: 3, name: "공공" })]
+        : [makeRawPosting({ id: 1 }), makeRawPosting({ id: 2 })];
+      return { ok: true, status: 200, text: async () => nextDataHtml(postings) };
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await fetchAllWatchedPostings();
+
+    expect(result.map((p) => p.id).sort()).toEqual([1, 2, 3]);
+    const urls = fetchMock.mock.calls.map((c) => c[0] as string);
+    expect(urls.some((u) => u.startsWith(SEARCH_URL))).toBe(true);
+    expect(urls.some((u) => u.startsWith(PUBLIC_SEARCH_URL))).toBe(true);
   });
 });
