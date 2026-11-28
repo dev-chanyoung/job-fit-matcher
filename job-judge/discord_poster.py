@@ -1,5 +1,7 @@
-"""Posts 1차 분류(적합/애매/부적합) results to Discord, grouped by TIER first
-and by source (자소설닷컴/사람인) second -- e.g. one message for "적합"
+"""Posts 1차 분류(적합/애매/부적합) results to Discord, grouped by 기업규모
+(대기업/중견기업/공기업/중소기업, 2026-10-26 사용자 요청) first, then by TIER,
+then by source (자소설닷컴/사람인). Within one size group the layout below is
+unchanged -- e.g. one message for "적합"
 (containing a 자소설닷컴 embed and a 사람인 embed), then one message for
 "애매", then one for "부적합". Order is always 적합 -> 애매 -> 부적합 and each
 tier always goes out as its own separate `_send` call (2026-09-22 사용자
@@ -40,7 +42,7 @@ import os
 
 import httpx
 
-from mongo_reader import VALID_TIERS
+from mongo_reader import VALID_SIZES, VALID_TIERS
 
 DISCORD_MAX_FIELDS_PER_EMBED = 25
 DISCORD_MAX_EMBEDS_PER_MESSAGE = 10
@@ -51,6 +53,8 @@ SOURCE_LABELS = {"jasoseol": "자소설닷컴", "saramin": "사람인"}
 SOURCE_ORDER = ["jasoseol", "saramin"]
 TIER_ORDER = VALID_TIERS  # ("적합", "애매", "부적합")
 TIER_EMOJI = {"적합": "✅", "애매": "🤔", "부적합": "❌"}
+UNKNOWN_SIZE = "규모 미상"
+SIZE_ORDER = (*VALID_SIZES, UNKNOWN_SIZE)
 
 
 def _field_for(item: dict) -> dict:
@@ -138,14 +142,14 @@ def _send(embeds: list[dict], webhook_url: str) -> None:
 
 
 def post_classified_results(results: list[dict], webhook_url: str | None = None) -> dict[str, str]:
-    """Send one Discord message per non-empty tier, always in 적합 -> 애매 ->
-    부적합 order, with that tier's sources packed as separate embeds inside
-    that one message (split into more messages only if a single tier alone
-    is big enough to need it -- see module docstring for why tiers
-    themselves are never combined). Returns {tier: "sent" | "failed: <error>"}
-    -- a failure for one tier doesn't stop the others (mirrors
-    notifyBySource in discord.ts, just keyed by tier instead of source now
-    that tier is the outer grouping)."""
+    """For each size group in SIZE_ORDER, send one Discord message per
+    non-empty tier, always in 적합 -> 애매 -> 부적합 order, with that tier's
+    sources packed as separate embeds inside that one message (split into
+    more messages only if a single tier alone is big enough to need it --
+    see module docstring for why tiers themselves are never combined). Items
+    without a valid `size` go into the trailing UNKNOWN_SIZE group. Returns
+    {"<size> <tier>": "sent" | "failed: <error>"} -- a failure for one group
+    doesn't stop the others."""
     if webhook_url is None:
         from dotenv import load_dotenv
 
@@ -154,34 +158,37 @@ def post_classified_results(results: list[dict], webhook_url: str | None = None)
     if not webhook_url:
         raise RuntimeError("DISCORD_WEBHOOK_URL is not set")
 
-    by_tier: dict[str, list[dict]] = {}
+    by_size_tier: dict[tuple[str, str], list[dict]] = {}
     for item in results:
-        by_tier.setdefault(item["tier"], []).append(item)
+        size = item.get("size") if item.get("size") in VALID_SIZES else UNKNOWN_SIZE
+        by_size_tier.setdefault((size, item["tier"]), []).append(item)
 
     statuses: dict[str, str] = {}
-    for tier in TIER_ORDER:
-        tier_items = by_tier.get(tier)
-        if not tier_items:
-            continue
+    for size in SIZE_ORDER:
+        for tier in TIER_ORDER:
+            tier_items = by_size_tier.get((size, tier))
+            if not tier_items:
+                continue
 
-        by_source: dict[str, list[dict]] = {}
-        for item in tier_items:
-            by_source.setdefault(item["source"], []).append(item)
-        ordered_sources = [s for s in SOURCE_ORDER if s in by_source]
-        ordered_sources += [s for s in by_source if s not in SOURCE_ORDER]
+            by_source: dict[str, list[dict]] = {}
+            for item in tier_items:
+                by_source.setdefault(item["source"], []).append(item)
+            ordered_sources = [s for s in SOURCE_ORDER if s in by_source]
+            ordered_sources += [s for s in by_source if s not in SOURCE_ORDER]
 
-        source_groups = []
-        for source in ordered_sources:
-            src_items = by_source[source]
-            label = SOURCE_LABELS.get(source, source)
-            title = f"{TIER_EMOJI.get(tier, '')} {label} {tier} ({len(src_items)}건)"
-            source_groups.append((title, src_items))
+            source_groups = []
+            for source in ordered_sources:
+                src_items = by_source[source]
+                label = SOURCE_LABELS.get(source, source)
+                title = f"{TIER_EMOJI.get(tier, '')} [{size}] {label} {tier} ({len(src_items)}건)"
+                source_groups.append((title, src_items))
 
-        try:
-            for embeds in _pack_tier_embeds(source_groups):
-                _send(embeds, webhook_url)
-            statuses[tier] = "sent"
-        except Exception as err:  # noqa: BLE001 -- one tier's failure must not stop the rest
-            statuses[tier] = f"failed: {err}"
+            key = f"{size} {tier}"
+            try:
+                for embeds in _pack_tier_embeds(source_groups):
+                    _send(embeds, webhook_url)
+                statuses[key] = "sent"
+            except Exception as err:  # noqa: BLE001 -- one group's failure must not stop the rest
+                statuses[key] = f"failed: {err}"
 
     return statuses

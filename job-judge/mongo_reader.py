@@ -21,6 +21,11 @@ CLASSIFIED_COLLECTION = "job_judge_classified"
 
 VALID_TIERS = ("적합", "애매", "부적합")
 
+# 1차 분류 결과를 나누는 기업규모 그룹 (2026-10-26 사용자 요청: 대/중견/공/중소로
+# 나눠서 Discord 알림과 분류 작업을 구분). 순서가 곧 Discord 전송 순서다. 스타트업은
+# Notion 기업규모 옵션에는 따로 있지만 이 분류에서는 중소기업 그룹에 넣는다.
+VALID_SIZES = ("대기업", "중견기업", "공기업", "중소기업")
+
 # job-watcher's Posting.url is the real site URL for whichever source scraped
 # it, so the source can be recovered from the host -- seen_postings itself
 # doesn't store which site a posting came from.
@@ -84,13 +89,18 @@ def mark_classified(
     source: str,
     tier: str,
     reason: str,
+    size: str | None = None,
     client=None,
 ) -> None:
     """Record a posting's 1차 분류 result so fetch_candidates() never returns
     it again. Upserts by URL -- re-classifying the same URL just overwrites
-    its prior result rather than erroring."""
+    its prior result rather than erroring. `size` is the session's 기업규모
+    judgment (one of VALID_SIZES); None is allowed for results recorded
+    before the size grouping existed."""
     if tier not in VALID_TIERS:
         raise ValueError(f"tier는 {VALID_TIERS} 중 하나여야 합니다 (받은 값: {tier!r})")
+    if size is not None and size not in VALID_SIZES:
+        raise ValueError(f"size는 {VALID_SIZES} 중 하나여야 합니다 (받은 값: {size!r})")
 
     db = _get_db(client)
     db[CLASSIFIED_COLLECTION].update_one(
@@ -102,6 +112,7 @@ def mark_classified(
                 "source": source,
                 "tier": tier,
                 "reason": reason,
+                "size": size,
                 "classified_at": datetime.now(timezone.utc).isoformat(),
             }
         },

@@ -18,8 +18,8 @@ class _FakeResponse:
         self.is_success = 200 <= status_code < 300
 
 
-def _item(url, company, title, source, tier, reason):
-    return {"url": url, "company": company, "title": title, "source": source, "tier": tier, "reason": reason}
+def _item(url, company, title, source, tier, reason, size="대기업"):
+    return {"url": url, "company": company, "title": title, "source": source, "tier": tier, "reason": reason, "size": size}
 
 
 def test_groups_by_tier_then_source(monkeypatch):
@@ -39,7 +39,7 @@ def test_groups_by_tier_then_source(monkeypatch):
 
     statuses = discord_poster.post_classified_results(results, webhook_url="https://discord.test/webhook")
 
-    assert statuses == {"적합": "sent", "부적합": "sent", "애매": "sent"}
+    assert statuses == {"대기업 적합": "sent", "대기업 부적합": "sent", "대기업 애매": "sent"}
     # Tiers are never combined into one message (2026-09-22: a live run
     # combining 3 tier-embeds into one message got a reproducible HTTP 500) --
     # 적합/애매/부적합 each go out as their own separate message, in that
@@ -50,13 +50,13 @@ def test_groups_by_tier_then_source(monkeypatch):
 
     fit_url, fit_body = sent_payloads[0]
     assert fit_url == "https://discord.test/webhook"
-    assert fit_body["embeds"][0]["title"] == "✅ 자소설닷컴 적합 (1건)"
+    assert fit_body["embeds"][0]["title"] == "✅ [대기업] 자소설닷컴 적합 (1건)"
 
     _, ambiguous_body = sent_payloads[1]
-    assert ambiguous_body["embeds"][0]["title"] == "🤔 사람인 애매 (1건)"
+    assert ambiguous_body["embeds"][0]["title"] == "🤔 [대기업] 사람인 애매 (1건)"
 
     _, unfit_body = sent_payloads[2]
-    assert unfit_body["embeds"][0]["title"] == "❌ 자소설닷컴 부적합 (1건)"
+    assert unfit_body["embeds"][0]["title"] == "❌ [대기업] 자소설닷컴 부적합 (1건)"
 
 
 def test_missing_tier_group_is_skipped_not_empty_embed(monkeypatch):
@@ -72,7 +72,7 @@ def test_missing_tier_group_is_skipped_not_empty_embed(monkeypatch):
 
     _, body = sent_payloads[0]
     assert len(body["embeds"]) == 1
-    assert body["embeds"][0]["title"] == "✅ 자소설닷컴 적합 (1건)"
+    assert body["embeds"][0]["title"] == "✅ [대기업] 자소설닷컴 적합 (1건)"
 
 
 def test_one_tier_failure_does_not_block_another_tier(monkeypatch):
@@ -96,8 +96,8 @@ def test_one_tier_failure_does_not_block_another_tier(monkeypatch):
 
     statuses = discord_poster.post_classified_results(results, webhook_url="https://discord.test/webhook")
 
-    assert statuses["적합"].startswith("failed:")
-    assert statuses["부적합"] == "sent"
+    assert statuses["대기업 적합"].startswith("failed:")
+    assert statuses["대기업 부적합"] == "sent"
 
 
 def test_missing_webhook_url_raises(monkeypatch):
@@ -135,9 +135,9 @@ def test_tiers_are_sent_in_fit_ambiguous_unfit_order(monkeypatch):
 
     sent_titles = [body["embeds"][0]["title"] for _, body in sent_payloads]
     assert sent_titles == [
-        "✅ 자소설닷컴 적합 (1건)",
-        "🤔 자소설닷컴 애매 (1건)",
-        "❌ 자소설닷컴 부적합 (1건)",
+        "✅ [대기업] 자소설닷컴 적합 (1건)",
+        "🤔 [대기업] 자소설닷컴 애매 (1건)",
+        "❌ [대기업] 자소설닷컴 부적합 (1건)",
     ]
 
 
@@ -163,8 +163,8 @@ def test_same_tier_different_sources_share_one_message(monkeypatch):
     assert len(sent_payloads) == 1
     _, body = sent_payloads[0]
     assert [e["title"] for e in body["embeds"]] == [
-        "✅ 자소설닷컴 적합 (1건)",
-        "✅ 사람인 적합 (1건)",
+        "✅ [대기업] 자소설닷컴 적합 (1건)",
+        "✅ [대기업] 사람인 적합 (1건)",
     ]
 
 
@@ -216,3 +216,40 @@ def test_field_char_budget_forces_new_message(monkeypatch):
     for _, body in sent_payloads:
         total_chars = sum(len(f["name"]) + len(f["value"]) for e in body["embeds"] for f in e["fields"])
         assert total_chars <= discord_poster.DISCORD_MESSAGE_CHAR_BUDGET
+
+
+def test_groups_by_size_first_in_large_mid_public_small_order(monkeypatch):
+    """2026-10-26 사용자 요청: 대기업/중견기업/공기업/중소기업으로 나눠서 알림. Size is
+    the outermost grouping -- every tier of 대기업 goes out before any of 중견기업,
+    and so on -- and two sizes never share one message. A missing or unknown
+    size falls into a trailing "규모 미상" group instead of being dropped."""
+    sent_payloads = []
+    monkeypatch.setattr(
+        discord_poster.httpx,
+        "post",
+        lambda url, json, timeout=10: sent_payloads.append((url, json)) or _FakeResponse(204),
+    )
+
+    results = [
+        _item("https://jasoseol.com/a", "A사", "백엔드", "jasoseol", "적합", "일치", size="중소기업"),
+        _item("https://jasoseol.com/b", "B사", "서버", "jasoseol", "애매", "일부", size="대기업"),
+        _item("https://jasoseol.com/c", "C사", "전산", "jasoseol", "적합", "일치", size="공기업"),
+        _item("https://jasoseol.com/d", "D사", "개발", "jasoseol", "적합", "일치", size="중견기업"),
+        _item("https://jasoseol.com/e", "E사", "개발", "jasoseol", "적합", "일치", size="대기업"),
+        _item("https://jasoseol.com/f", "F사", "개발", "jasoseol", "적합", "일치", size=None),
+    ]
+
+    statuses = discord_poster.post_classified_results(results, webhook_url="https://discord.test/webhook")
+
+    sent_titles = [[e["title"] for e in body["embeds"]] for _, body in sent_payloads]
+    assert sent_titles == [
+        ["✅ [대기업] 자소설닷컴 적합 (1건)"],
+        ["🤔 [대기업] 자소설닷컴 애매 (1건)"],
+        ["✅ [중견기업] 자소설닷컴 적합 (1건)"],
+        ["✅ [공기업] 자소설닷컴 적합 (1건)"],
+        ["✅ [중소기업] 자소설닷컴 적합 (1건)"],
+        ["✅ [규모 미상] 자소설닷컴 적합 (1건)"],
+    ]
+    assert list(statuses) == [
+        "대기업 적합", "대기업 애매", "중견기업 적합", "공기업 적합", "중소기업 적합", "규모 미상 적합",
+    ]

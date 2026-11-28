@@ -28,7 +28,9 @@ job, same division of labor as essay_keywords.py's check/apply split.
      go missing silently the way an un-appended essay suggestion would.
 
 results.json shape: a JSON array of objects, each with keys url/company/
-title/source/tier/reason. tier must be one of mongo_reader.VALID_TIERS.
+title/source/tier/reason/size. tier must be one of mongo_reader.VALID_TIERS
+and size one of mongo_reader.VALID_SIZES (the session's 기업규모 judgment;
+Discord groups by it first).
 """
 
 import json
@@ -158,6 +160,21 @@ def _dedupe_against_notion(results: list[dict]) -> list[dict]:
     return [r for r in results if _normalize_company(r.get("company") or "") not in existing_companies]
 
 
+def _expire_notion_deadlines(dry_run: bool = False) -> None:
+    """Flip 관심있음 rows whose 마감일 has passed to 지원안함 in Notion
+    (2026-10-30 사용자 요청: 분류 작업 때 자동 처리). Best-effort like
+    _dedupe_against_notion -- a Notion failure must not block record()."""
+    try:
+        expired = notion_writer.expire_past_deadlines(dry_run=dry_run)
+    except Exception as err:  # noqa: BLE001 -- best-effort layer, must not block record()
+        typer.echo(f"Notion 마감 지난 공고 정리 실패 -- 건너뜀: {err}")
+        return
+    verb = "대상" if dry_run else "지원안함으로 변경"
+    typer.echo(f"Notion 마감 지난 공고 {verb}: {len(expired)}건")
+    for e in expired:
+        typer.echo(f"  - {e['company']} / {e['position']} (마감 {e['deadline']})")
+
+
 def _format_candidates_report(items: list[dict]) -> str:
     lines = [f"[job-watcher 신규 공고 1차 분류 대기 {len(items)}건]"]
     for it in items:
@@ -165,7 +182,9 @@ def _format_candidates_report(items: list[dict]) -> str:
     lines.append("")
     lines.append(
         "CLAUDE.md의 '세션 시작 시 자동 1차 분류' 절차대로 각 공고를 정규화+하드필터+"
-        "profile.md 대조 후, batch_classify.py record <results.json>으로 저장하세요."
+        "profile.md 대조 후, 기업규모(size: "
+        + "/".join(mongo_reader.VALID_SIZES)
+        + ")까지 판단해 batch_classify.py record <results.json>으로 저장하세요."
     )
     return "\n".join(lines)
 
@@ -212,13 +231,24 @@ def candidates(
 
 
 @app.command()
-def record(results_json: Path = typer.Argument(..., help="{url,company,title,source,tier,reason} 목록 JSON 파일 경로")):
+def expire(dry_run: bool = typer.Option(False, "--dry-run", help="변경 없이 대상만 출력")):
+    """Set 지원상태 to 지원안함 for Notion rows (관심있음) whose 마감일 has passed."""
+    _expire_notion_deadlines(dry_run=dry_run)
+
+
+@app.command()
+def record(results_json: Path = typer.Argument(..., help="{url,company,title,source,tier,reason,size} 목록 JSON 파일 경로")):
     """Mark each result classified in MongoDB, then post the grouped summary to Discord."""
     results = json.loads(results_json.read_text(encoding="utf-8"))
 
     invalid = [r["tier"] for r in results if r.get("tier") not in mongo_reader.VALID_TIERS]
     if invalid:
         typer.echo(f"tier는 {mongo_reader.VALID_TIERS} 중 하나여야 합니다 -- 잘못된 값: {invalid}")
+        raise typer.Exit(code=1)
+
+    invalid_sizes = [r.get("size") for r in results if r.get("size") not in mongo_reader.VALID_SIZES]
+    if invalid_sizes:
+        typer.echo(f"size는 {mongo_reader.VALID_SIZES} 중 하나여야 합니다 -- 잘못된 값: {invalid_sizes}")
         raise typer.Exit(code=1)
 
     for r in results:
@@ -229,8 +259,11 @@ def record(results_json: Path = typer.Argument(..., help="{url,company,title,sou
             source=r["source"],
             tier=r["tier"],
             reason=r["reason"],
+            size=r["size"],
         )
     typer.echo(f"MongoDB에 {len(results)}건 기록 완료.")
+
+    _expire_notion_deadlines()
 
     from dotenv import load_dotenv
 

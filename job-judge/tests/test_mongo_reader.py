@@ -131,6 +131,36 @@ class TestMarkClassified:
                 client=client,
             )
 
+    def test_rejects_invalid_size(self):
+        client = _client_with_seen({})
+        with pytest.raises(ValueError):
+            mark_classified(
+                url="https://jasoseol.com/a",
+                company="A사",
+                title="백엔드",
+                source="jasoseol",
+                tier="적합",
+                reason="",
+                size="스타트업",
+                client=client,
+            )
+
+    def test_stores_size(self):
+        client = _client_with_seen({})
+        mark_classified(
+            url="https://jasoseol.com/a",
+            company="A사",
+            title="백엔드",
+            source="jasoseol",
+            tier="적합",
+            reason="일치",
+            size="중소기업",
+            client=client,
+        )
+
+        stored = client["job_watcher"][CLASSIFIED_COLLECTION].docs["https://jasoseol.com/a"]
+        assert stored["size"] == "중소기업"
+
     def test_upsert_overwrites_prior_result_for_same_url(self):
         client = _client_with_seen({})
         mark_classified(

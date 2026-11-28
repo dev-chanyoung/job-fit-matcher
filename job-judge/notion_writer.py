@@ -64,7 +64,7 @@ FIXED_TECH_STACK_OPTIONS = [
 # 기업규모/도메인 fixed select options, exactly as configured in the Notion
 # database. Same rule as 기술스택: only an exact (case-sensitive) match may be
 # written to the column -- automation must never introduce a new option.
-FIXED_COMPANY_SIZE_OPTIONS = ["스타트업", "중견기업", "대기업", "공기업"]
+FIXED_COMPANY_SIZE_OPTIONS = ["스타트업", "중소기업", "중견기업", "대기업", "공기업"]
 FIXED_DOMAIN_OPTIONS = ["커머스", "핀테크", "금융", "제조/자동차", "IT서비스", "통신"]
 
 SCORE_LABELS = [
@@ -175,6 +175,60 @@ def fetch_existing_companies(client=None, db_id: str | None = None) -> list[str]
         start_cursor = result.get("next_cursor")
 
     return companies
+
+
+def expire_past_deadlines(client=None, db_id: str | None = None, dry_run: bool = False) -> list[dict]:
+    """Set 지원상태 to 지원안함 on every row whose 마감일 has passed and whose
+    지원상태 is still 관심있음 (2026-10-30 사용자 요청: 분류 작업 때 기간 지난
+    공고를 자동으로 지원안함 처리). 사용자가 이미 다음 단계로 올려 둔 상태
+    (지원 검토중/지원 준비중/지원완료/전형 단계 등)나 지원안함은 건드리지 않고,
+    마감일이 비었거나 파싱이 안 되는 행도 건드리지 않는다 (is_past가 False).
+    지원상태 외 다른 프로퍼티는 쓰지 않는다. Returns [{"page_id","company",
+    "position","deadline"}] for each row changed (or that would change, if
+    dry_run)."""
+    if client is None:
+        from dotenv import load_dotenv
+
+        load_dotenv()
+        from notion_client import Client
+
+        client = Client(auth=os.environ.get("NOTION_API_KEY"))
+
+    if db_id is None:
+        db_id = os.environ.get("NOTION_DB_ID")
+
+    data_source_id = _resolve_data_source_id(client, db_id)
+
+    expired: list[dict] = []
+    start_cursor = None
+    while True:
+        kwargs = {
+            "data_source_id": data_source_id,
+            "page_size": 100,
+            "filter": {"property": "지원상태", "select": {"equals": "관심있음"}},
+        }
+        if start_cursor:
+            kwargs["start_cursor"] = start_cursor
+        result = client.data_sources.query(**kwargs)
+
+        for page in result.get("results", []):
+            props = page.get("properties", {})
+            deadline = ((props.get("마감일") or {}).get("date") or {}).get("start")
+            if not deadline or not is_past(deadline):
+                continue
+            company = "".join(run.get("plain_text", "") for run in props.get("회사명", {}).get("title", []))
+            position = _plain_text(props.get("직무명", {}))
+            if not dry_run:
+                client.pages.update(page_id=page["id"], properties={"지원상태": _select("지원안함")})
+            expired.append(
+                {"page_id": page["id"], "company": company, "position": position, "deadline": deadline}
+            )
+
+        if not result.get("has_more"):
+            break
+        start_cursor = result.get("next_cursor")
+
+    return expired
 
 
 def fetch_essay_question_rows(client=None, db_id: str | None = None) -> list[dict]:

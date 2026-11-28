@@ -11,6 +11,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+import pytest  # noqa: E402
 from typer.testing import CliRunner  # noqa: E402
 
 import batch_classify  # noqa: E402
@@ -26,6 +27,7 @@ _RESULTS = [
         "source": "jasoseol",
         "tier": "적합",
         "reason": "Java/Spring 직접 일치",
+        "size": "대기업",
     }
 ]
 
@@ -86,6 +88,19 @@ def test_record_rejects_invalid_tier(tmp_path, monkeypatch):
     assert len(mark_calls) == 0
 
 
+def test_record_rejects_missing_or_invalid_size(tmp_path, monkeypatch):
+    no_size = {k: v for k, v in _RESULTS[0].items() if k != "size"}
+    mark_calls = []
+    monkeypatch.setattr(batch_classify.mongo_reader, "mark_classified", lambda **k: mark_calls.append(k))
+
+    for bad in (no_size, {**_RESULTS[0], "size": "스타트업"}):
+        results_path = _write_json(tmp_path, "results.json", [bad])
+        result = runner.invoke(batch_classify.app, ["record", str(results_path)])
+        assert result.exit_code == 1
+
+    assert len(mark_calls) == 0
+
+
 def test_record_marks_classified_and_posts_to_discord(tmp_path, monkeypatch):
     results_path = _write_json(tmp_path, "results.json", _RESULTS)
     mark_calls = []
@@ -99,15 +114,16 @@ def test_record_marks_classified_and_posts_to_discord(tmp_path, monkeypatch):
     assert result.exit_code == 0
     assert len(mark_calls) == 1
     assert mark_calls[0]["url"] == "https://jasoseol.com/a"
+    assert mark_calls[0]["size"] == "대기업"
     assert len(post_calls) == 1
     assert "sent" in result.output
 
 
 def test_dedupe_cross_source_prefers_jasoseol():
     results = [
-        {"url": "https://jasoseol.com/x", "company": "G유통그룹", "title": "채용", "source": "jasoseol", "tier": "적합", "reason": "r"},
-        {"url": "https://www.saramin.co.kr/y", "company": "(주)G유통", "title": "채용", "source": "saramin", "tier": "적합", "reason": "r"},
-        {"url": "https://www.saramin.co.kr/z", "company": "K중공업(주)", "title": "채용", "source": "saramin", "tier": "적합", "reason": "r"},
+        {"url": "https://jasoseol.com/x", "company": "G유통그룹", "title": "채용", "source": "jasoseol", "tier": "적합", "reason": "r", "size": "대기업"},
+        {"url": "https://www.saramin.co.kr/y", "company": "(주)G유통", "title": "채용", "source": "saramin", "tier": "적합", "reason": "r", "size": "대기업"},
+        {"url": "https://www.saramin.co.kr/z", "company": "K중공업(주)", "title": "채용", "source": "saramin", "tier": "적합", "reason": "r", "size": "대기업"},
     ]
 
     kept = batch_classify._dedupe_cross_source(results)
@@ -121,8 +137,8 @@ def test_dedupe_cross_source_keeps_role_specific_saramin_listing():
     jasoseol company-wide bundle -- both should reach Discord (2026-09-23
     사용자 요청)."""
     results = [
-        {"url": "https://jasoseol.com/x", "company": "C그룹", "title": "26년 하반기 신입사원 모집", "source": "jasoseol", "tier": "적합", "reason": "r"},
-        {"url": "https://www.saramin.co.kr/y", "company": "C그룹", "title": "26년 하반기 신입사원 채용 (데이터 사이언티스트/데이터)", "source": "saramin", "tier": "적합", "reason": "r"},
+        {"url": "https://jasoseol.com/x", "company": "C그룹", "title": "26년 하반기 신입사원 모집", "source": "jasoseol", "tier": "적합", "reason": "r", "size": "대기업"},
+        {"url": "https://www.saramin.co.kr/y", "company": "C그룹", "title": "26년 하반기 신입사원 채용 (데이터 사이언티스트/데이터)", "source": "saramin", "tier": "적합", "reason": "r", "size": "대기업"},
     ]
 
     kept = batch_classify._dedupe_cross_source(results)
@@ -136,8 +152,8 @@ def test_dedupe_cross_source_still_drops_matching_generic_bundle():
     announcement (no role named) is still treated as the same posting as
     the jasoseol bundle and dropped."""
     results = [
-        {"url": "https://jasoseol.com/x", "company": "G유통그룹", "title": "2027년 신입사원 채용", "source": "jasoseol", "tier": "적합", "reason": "r"},
-        {"url": "https://www.saramin.co.kr/y", "company": "(주)G유통", "title": "2027년 G유통그룹 신입사원 채용", "source": "saramin", "tier": "적합", "reason": "r"},
+        {"url": "https://jasoseol.com/x", "company": "G유통그룹", "title": "2027년 신입사원 채용", "source": "jasoseol", "tier": "적합", "reason": "r", "size": "대기업"},
+        {"url": "https://www.saramin.co.kr/y", "company": "(주)G유통", "title": "2027년 G유통그룹 신입사원 채용", "source": "saramin", "tier": "적합", "reason": "r", "size": "대기업"},
     ]
 
     kept = batch_classify._dedupe_cross_source(results)
@@ -166,8 +182,8 @@ class TestIsGenericBundleTitle:
 
 def test_dedupe_cross_source_keeps_multiple_postings_from_same_source():
     results = [
-        {"url": "https://jasoseol.com/a", "company": "D식품", "title": "백엔드", "source": "jasoseol", "tier": "적합", "reason": "r"},
-        {"url": "https://jasoseol.com/b", "company": "D식품", "title": "데이터", "source": "jasoseol", "tier": "적합", "reason": "r"},
+        {"url": "https://jasoseol.com/a", "company": "D식품", "title": "백엔드", "source": "jasoseol", "tier": "적합", "reason": "r", "size": "대기업"},
+        {"url": "https://jasoseol.com/b", "company": "D식품", "title": "데이터", "source": "jasoseol", "tier": "적합", "reason": "r", "size": "대기업"},
     ]
 
     kept = batch_classify._dedupe_cross_source(results)
@@ -177,8 +193,8 @@ def test_dedupe_cross_source_keeps_multiple_postings_from_same_source():
 
 def test_record_excludes_cross_source_duplicates_from_discord_only(tmp_path, monkeypatch):
     results = [
-        {"url": "https://jasoseol.com/x", "company": "G유통그룹", "title": "채용", "source": "jasoseol", "tier": "적합", "reason": "r"},
-        {"url": "https://www.saramin.co.kr/y", "company": "(주)G유통", "title": "채용", "source": "saramin", "tier": "적합", "reason": "r"},
+        {"url": "https://jasoseol.com/x", "company": "G유통그룹", "title": "채용", "source": "jasoseol", "tier": "적합", "reason": "r", "size": "대기업"},
+        {"url": "https://www.saramin.co.kr/y", "company": "(주)G유통", "title": "채용", "source": "saramin", "tier": "적합", "reason": "r", "size": "대기업"},
     ]
     results_path = _write_json(tmp_path, "results.json", results)
     mark_calls = []
@@ -204,9 +220,9 @@ def test_dedupe_against_notion_drops_already_tracked_companies(monkeypatch):
         lambda: ["H그룹 (제조계열사)", "I항공"],
     )
     results = [
-        {"url": "https://jasoseol.com/a", "company": "H그룹", "title": "채용", "source": "jasoseol", "tier": "적합", "reason": "r"},
-        {"url": "https://jasoseol.com/b", "company": "I항공", "title": "채용", "source": "jasoseol", "tier": "적합", "reason": "r"},
-        {"url": "https://jasoseol.com/c", "company": "D푸드", "title": "채용", "source": "jasoseol", "tier": "적합", "reason": "r"},
+        {"url": "https://jasoseol.com/a", "company": "H그룹", "title": "채용", "source": "jasoseol", "tier": "적합", "reason": "r", "size": "대기업"},
+        {"url": "https://jasoseol.com/b", "company": "I항공", "title": "채용", "source": "jasoseol", "tier": "적합", "reason": "r", "size": "대기업"},
+        {"url": "https://jasoseol.com/c", "company": "D푸드", "title": "채용", "source": "jasoseol", "tier": "적합", "reason": "r", "size": "대기업"},
     ]
 
     kept = batch_classify._dedupe_against_notion(results)
@@ -219,7 +235,7 @@ def test_dedupe_against_notion_is_best_effort_on_lookup_failure(monkeypatch):
         raise RuntimeError("NOTION_API_KEY missing")
 
     monkeypatch.setattr(batch_classify.notion_writer, "fetch_existing_companies", _raise)
-    results = [{"url": "https://jasoseol.com/a", "company": "A사", "title": "t", "source": "jasoseol", "tier": "적합", "reason": "r"}]
+    results = [{"url": "https://jasoseol.com/a", "company": "A사", "title": "t", "source": "jasoseol", "tier": "적합", "reason": "r", "size": "대기업"}]
 
     kept = batch_classify._dedupe_against_notion(results)
 
@@ -228,8 +244,8 @@ def test_dedupe_against_notion_is_best_effort_on_lookup_failure(monkeypatch):
 
 def test_record_excludes_companies_already_in_notion_from_discord_only(tmp_path, monkeypatch):
     results = [
-        {"url": "https://jasoseol.com/a", "company": "H그룹", "title": "채용", "source": "jasoseol", "tier": "적합", "reason": "r"},
-        {"url": "https://jasoseol.com/b", "company": "D푸드", "title": "채용", "source": "jasoseol", "tier": "적합", "reason": "r"},
+        {"url": "https://jasoseol.com/a", "company": "H그룹", "title": "채용", "source": "jasoseol", "tier": "적합", "reason": "r", "size": "대기업"},
+        {"url": "https://jasoseol.com/b", "company": "D푸드", "title": "채용", "source": "jasoseol", "tier": "적합", "reason": "r", "size": "대기업"},
     ]
     results_path = _write_json(tmp_path, "results.json", results)
     mark_calls = []
@@ -262,4 +278,40 @@ def test_record_skips_discord_when_webhook_unset(tmp_path, monkeypatch):
 
     assert result.exit_code == 0
     assert len(post_calls) == 0
+    assert "건너뜀" in result.output
+
+
+@pytest.fixture(autouse=True)
+def _no_real_notion_expiry(monkeypatch):
+    # record() calls the Notion expiry sweep; never let a test hit (or write to) real Notion.
+    monkeypatch.setattr(batch_classify.notion_writer, "expire_past_deadlines", lambda dry_run=False: [])
+
+
+def test_record_runs_notion_expiry_sweep(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(batch_classify.mongo_reader, "mark_classified", lambda **k: None)
+    monkeypatch.setattr(
+        batch_classify.notion_writer,
+        "expire_past_deadlines",
+        lambda dry_run=False: calls.append(dry_run) or [{"company": "A사", "position": "백엔드", "deadline": "2026-10-01"}],
+    )
+    monkeypatch.delenv("DISCORD_WEBHOOK_URL", raising=False)
+    monkeypatch.setattr("dotenv.load_dotenv", lambda *a, **k: None)
+    path = _write_json(tmp_path, "r.json", _RESULTS)
+
+    result = runner.invoke(batch_classify.app, ["record", str(path)])
+
+    assert calls == [False]
+    assert "지원안함으로 변경: 1건" in result.output
+
+
+def test_expire_command_survives_notion_failure(monkeypatch):
+    def _raise(dry_run=False):
+        raise RuntimeError("no key")
+
+    monkeypatch.setattr(batch_classify.notion_writer, "expire_past_deadlines", _raise)
+
+    result = runner.invoke(batch_classify.app, ["expire"])
+
+    assert result.exit_code == 0
     assert "건너뜀" in result.output

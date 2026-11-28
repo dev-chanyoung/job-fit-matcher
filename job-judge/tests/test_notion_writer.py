@@ -788,3 +788,48 @@ class TestUpdateEssayQuestions:
         assert kwargs["properties"][ESSAY_QUESTIONS_PROPERTY] == {
             "rich_text": [{"text": {"content": "새 텍스트"}}]
         }
+
+
+def _expiry_page(page_id, deadline, company="A사", position="백엔드"):
+    return {
+        "id": page_id,
+        "properties": {
+            "회사명": {"title": [{"plain_text": company}]},
+            "직무명": {"rich_text": [{"plain_text": position}]},
+            "마감일": {"date": {"start": deadline} if deadline else None},
+        },
+    }
+
+
+def _expiry_client(pages):
+    client = MagicMock()
+    client.data_sources.query.return_value = {"results": pages, "has_more": False}
+    return client
+
+
+def test_expire_past_deadlines_only_updates_status_of_past_rows(monkeypatch):
+    import notion_writer
+
+    monkeypatch.setattr(notion_writer, "_resolve_data_source_id", lambda c, d: "ds")
+    client = _expiry_client(
+        [_expiry_page("old", "2000-01-01"), _expiry_page("future", "2999-01-01"), _expiry_page("none", None)]
+    )
+
+    expired = notion_writer.expire_past_deadlines(client=client, db_id="db")
+
+    assert [e["page_id"] for e in expired] == ["old"]
+    client.pages.update.assert_called_once_with(
+        page_id="old", properties={"지원상태": {"select": {"name": "지원안함"}}}
+    )
+
+
+def test_expire_past_deadlines_dry_run_writes_nothing(monkeypatch):
+    import notion_writer
+
+    monkeypatch.setattr(notion_writer, "_resolve_data_source_id", lambda c, d: "ds")
+    client = _expiry_client([_expiry_page("old", "2000-01-01")])
+
+    expired = notion_writer.expire_past_deadlines(client=client, db_id="db", dry_run=True)
+
+    assert len(expired) == 1
+    client.pages.update.assert_not_called()
