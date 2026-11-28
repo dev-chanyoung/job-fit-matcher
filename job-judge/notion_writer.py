@@ -777,6 +777,11 @@ def _find_existing_page_id(client, data_source_id: str, source_url: str, positio
     return page["id"] if page else None
 
 
+def format_public_it_summary(it_tracks: str) -> str:
+    """결과분석 한 줄 요약 -- 공기업 공고를 전산 직무 유무만 기록할 때 (점수 없음)."""
+    return f"[공기업] 전산직무 있음: {it_tracks}"
+
+
 def save(
     job: JobPosting,
     evaluation: Evaluation | None,
@@ -784,8 +789,13 @@ def save(
     client=None,
     db_id: str | None = None,
     version: str = "v1.4",
+    public_it_tracks: str | None = None,
 ) -> None:
     """Create or update a row in the 백엔드_공고_트래커 Notion DB for job.
+
+    public_it_tracks: 공기업 공고를 점수 평가 없이 "전산 직무가 있다"는 사실만 기록할 때 쓴다
+    (2026-11-28 사용자 요청: 공기업은 가산점 위주로 직접 보므로 배점은 필요 없음). evaluation
+    없이 이 값만 주면 결과분석에 "[공기업] 전산직무 있음: {값}"을 쓰고 점수 칸은 비운다.
 
     Looks up an existing row by source_url AND position via
     _find_existing_page_id (not URL alone -- a single group-recruiting
@@ -828,9 +838,12 @@ def save(
         # 그 텍스트를 어디에도 쓰지 않는다.
         result_analysis_text = format_verdict_summary(evaluation, version=version)
         total_score = sum(evaluation.scores.get(key, 0) for key, _ in SCORE_LABELS)
-    else:
+    elif filtered_reason or not public_it_tracks:
         reasons = ", ".join(filtered_reason or [])
         result_analysis_text = f"필터 탈락: {reasons}"
+        total_score = None
+    else:
+        result_analysis_text = format_public_it_summary(public_it_tracks)
         total_score = None
 
     properties = _build_properties(job, result_analysis_text, version, total_score)

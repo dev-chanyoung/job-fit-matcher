@@ -669,6 +669,26 @@ class TestSaveHardFiltered:
         assert "마감 지남" in properties["결과분석"]["rich_text"][0]["text"]["content"]
 
 
+    def test_public_it_row_records_tracks_without_score(self):
+        mock_client = _mock_client_with_data_source([])
+
+        save(_valid_job(), evaluation=None, public_it_tracks="정보기술(6급)", client=mock_client, db_id="x")
+
+        _, kwargs = mock_client.pages.create.call_args
+        properties = kwargs["properties"]
+        assert properties["결과분석"]["rich_text"][0]["text"]["content"] == "[공기업] 전산직무 있음: 정보기술(6급)"
+        assert properties["점수"] == {"number": None}
+        assert properties["지원상태"] == {"select": {"name": "관심있음"}}
+
+    def test_filtered_reason_wins_over_public_it(self):
+        mock_client = _mock_client_with_data_source([])
+
+        save(_valid_job(), evaluation=None, filtered_reason=["마감 지남"], public_it_tracks="전산", client=mock_client, db_id="x")
+
+        _, kwargs = mock_client.pages.create.call_args
+        assert kwargs["properties"]["결과분석"]["rich_text"][0]["text"]["content"] == "필터 탈락: 마감 지남"
+
+
 class TestResolveDataSourceId:
     def test_raises_when_no_data_sources(self):
         import pytest

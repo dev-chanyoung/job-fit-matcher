@@ -130,3 +130,37 @@ def test_rejected_job_ignores_provided_evaluation(tmp_path, monkeypatch):
     assert len(save_calls) == 1
     _, kwargs = save_calls[0]
     assert kwargs.get("evaluation") is None
+
+
+def test_public_it_saves_without_evaluation(tmp_path, monkeypatch):
+    job_path = _write_json(tmp_path, "job.json", {**_VALID_JOB, "public_it_tracks": "정보기술(6급)"})
+    save_calls = []
+    monkeypatch.setattr(judge_manual.notion_writer, "save", lambda *a, **k: save_calls.append((a, k)))
+
+    result = runner.invoke(judge_manual.app, [str(job_path), "--public"])
+
+    assert result.exit_code == 0
+    assert len(save_calls) == 1
+    _, kwargs = save_calls[0]
+    assert kwargs["evaluation"] is None
+    assert kwargs["public_it_tracks"] == "정보기술(6급)"
+    assert "전산직무 있음" in result.output
+
+
+def test_public_it_still_applies_hard_filter(tmp_path, monkeypatch):
+    job_path = _write_json(tmp_path, "job.json", {**_REJECTED_JOB, "public_it_tracks": "전산"})
+    save_calls = []
+    monkeypatch.setattr(judge_manual.notion_writer, "save", lambda *a, **k: save_calls.append((a, k)))
+
+    result = runner.invoke(judge_manual.app, [str(job_path), "--public"])
+
+    assert result.exit_code == 0
+    assert save_calls[0][1]["filtered_reason"]
+    assert "public_it_tracks" not in save_calls[0][1]
+
+
+def test_public_without_tracks_in_json_fails(tmp_path, monkeypatch):
+    job_path = _write_json(tmp_path, "job.json", _VALID_JOB)
+    monkeypatch.setattr(judge_manual.notion_writer, "save", lambda *a, **k: None)
+    result = runner.invoke(judge_manual.app, [str(job_path), "--public"])
+    assert result.exit_code == 1

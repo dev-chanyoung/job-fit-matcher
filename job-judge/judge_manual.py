@@ -14,6 +14,7 @@ Workflow:
        the Claude Code session can then write an Evaluation-shaped JSON file
        and re-run with --evaluation.
   3. Run: python judge_manual.py <job.json> --evaluation <evaluation.json>
+     (공기업 공고는 평가 대신: python judge_manual.py <job.json> --public, job.json에 "public_it_tracks": "<전산 직무 이름>")
      - Re-applies the hard filter (always authoritative here, never trusts
        the caller). If it still passes, saves the full evaluation to Notion.
 """
@@ -47,6 +48,12 @@ def _load_job(job_json_path: Path) -> JobPosting:
     return JobPosting.model_validate(data)
 
 
+def _load_public_it(job_json_path: Path) -> str | None:
+    data = json.loads(job_json_path.read_text(encoding="utf-8"))
+    value = data.get("public_it_tracks")
+    return value.strip() if isinstance(value, str) and value.strip() else None
+
+
 def _load_evaluation(evaluation_json_path: Path) -> Evaluation:
     data = json.loads(evaluation_json_path.read_text(encoding="utf-8"))
     return Evaluation.model_validate(data)
@@ -61,6 +68,11 @@ def run(
         help="Evaluation 필드를 담은 JSON 파일 경로 (하드필터 통과 후 2차 실행 시 제공)",
     ),
     version: str = typer.Option("v1.4", "--version", help="평가기준버전 태그"),
+    public: bool = typer.Option(
+        False,
+        "--public",
+        help="공기업 공고: 점수 평가 없이 job.json의 public_it_tracks(전산 직무 이름)만 기록",
+    ),
 ):
     job = _load_job(job_json)
 
@@ -69,6 +81,18 @@ def run(
         typer.echo(f"필터 탈락: {reasons}")
         notion_writer.save(job, evaluation=None, filtered_reason=reasons, version=version)
         typer.echo("Notion에 탈락 사유 저장 완료.")
+        raise typer.Exit(code=0)
+
+    # 한글 값을 명령줄 인자로 넘기면 Windows Git Bash에서 깨져서(2026-11-28 실제로 깨진 채 저장됨)
+    # 전산 직무 이름은 job.json의 public_it_tracks 키로 받는다.
+    public_it = _load_public_it(job_json) if public else None
+    if public and not public_it:
+        typer.echo("--public에는 job.json의 public_it_tracks 값이 필요합니다.", err=True)
+        raise typer.Exit(code=1)
+    if public_it:
+        # 공기업은 가산점 위주로 사용자가 직접 보므로 배점 평가를 하지 않는다 (2026-11-28).
+        notion_writer.save(job, evaluation=None, version=version, public_it_tracks=public_it)
+        typer.echo(f"Notion에 기록 완료: {notion_writer.format_public_it_summary(public_it)}")
         raise typer.Exit(code=0)
 
     if evaluation_json is None:
