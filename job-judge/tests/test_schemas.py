@@ -167,3 +167,42 @@ class TestScoreBreakdown:
         kwargs = _valid_evaluation_kwargs(score_breakdown={"기술스택일치": "오타 키"})
         with pytest.raises(ValidationError):
             Evaluation(**kwargs)
+
+
+# --- 공공기관/공기업용 선택 필드 (2026-10-17 추가) ---------------------------------
+
+
+def test_public_sector_fields_default_to_empty():
+    job = JobPosting(**_valid_job_kwargs())
+    assert job.job_series is None
+    assert job.hiring_track is None
+    assert job.headcount is None
+    assert job.language_requirement is None
+    assert job.language_requirement_type is None
+    assert job.korean_history is None
+    assert job.certifications_required == []
+    assert job.certifications_preferred == []
+    assert job.exam_subjects == []
+    assert job.intern_bonus is None
+
+
+def test_public_sector_fields_accept_values():
+    job = JobPosting(
+        **_valid_job_kwargs(
+            job_series="전산 6급",
+            hiring_track="공개경쟁",
+            headcount=2,
+            language_requirement="TOEIC 700점 이상",
+            language_requirement_type="필수",
+            certifications_preferred=["정보처리기사"],
+            exam_subjects=["NCS 직업기초능력", "자료구조"],
+        )
+    )
+    assert job.language_requirement_type == "필수"
+    assert job.headcount == 2
+    assert job.exam_subjects == ["NCS 직업기초능력", "자료구조"]
+
+
+def test_language_requirement_type_rejects_unknown_value():
+    with pytest.raises(ValidationError):
+        JobPosting(**_valid_job_kwargs(language_requirement_type="선택"))

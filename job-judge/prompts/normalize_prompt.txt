@@ -20,6 +20,17 @@ nice_to_have: list[str]
 tech_stack: list[str]
 responsibilities: list[str]
 deadline: Optional[str]
+# --- 공공기관/공기업 공고용 (사기업 공고면 전부 null/빈 배열) ---
+job_series: Optional[str]  # 직렬/직급 원문 (예: "전산 6급")
+hiring_track: Optional[str]  # 공개경쟁/경력경쟁/제한경쟁(보훈)/체험형 인턴 등
+headcount: Optional[int]  # 이 직렬의 채용 인원 (직렬별로 안 나뉘면 null)
+language_requirement: Optional[str]  # 어학 기준 원문 (예: "TOEIC 700점 이상")
+language_requirement_type: Optional[str]  # "필수" / "가점" / "없음" 중 하나. 불명확하면 null
+korean_history: Optional[str]  # 한국사 요건/가점 원문
+certifications_required: list[str]  # 응시 필수 자격증
+certifications_preferred: list[str]  # 가점 자격증
+exam_subjects: list[str]  # 필기시험 과목
+intern_bonus: Optional[str]  # 인턴 가점 조건 원문 ("수료" vs "참여" 구분이 보이게 문구 그대로)
 missing_fields: list[str]  # 본문에서 못 찾은 항목명을 적는다
 
 [채용공고 원문]
