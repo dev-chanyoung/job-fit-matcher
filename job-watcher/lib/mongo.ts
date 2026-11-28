@@ -51,3 +51,41 @@ export async function upsertSeenEntries(
   }));
   await db.collection(COLLECTION_NAME).bulkWrite(ops as any);
 }
+
+// 잡알리오 공고마다 상세 페이지를 열어 전산 관련 단서를 확인한 결과 (2026-11-28).
+// 단서가 없던 공고도 기록해서 다음 실행에서 상세 페이지를 다시 열지 않는다. seen_postings와
+// 따로 두는 이유: seen_postings는 job-judge가 1차 분류 후보로 읽으므로, 해당 없는 공고까지
+// 넣으면 분류 후보가 된다.
+const JOBALIO_CHECKED_COLLECTION = "jobalio_checked";
+
+export interface JobalioCheckedEntry {
+  checked_at: string;
+  matched: boolean;
+  signals: string[];
+}
+
+export async function loadJobalioChecked(): Promise<Map<string, boolean>> {
+  const db = await getDb();
+  const docs = await db
+    .collection(JOBALIO_CHECKED_COLLECTION)
+    .find({}, { projection: { _id: 1, matched: 1 } })
+    .toArray();
+  return new Map(docs.map((doc) => [String(doc._id), Boolean(doc.matched)]));
+}
+
+export async function upsertJobalioChecked(
+  entries: Record<string, JobalioCheckedEntry>,
+): Promise<void> {
+  const urls = Object.keys(entries);
+  if (urls.length === 0) return;
+
+  const db = await getDb();
+  const ops = urls.map((url) => ({
+    updateOne: {
+      filter: { _id: url },
+      update: { $setOnInsert: { _id: url, ...entries[url] } },
+      upsert: true,
+    },
+  }));
+  await db.collection(JOBALIO_CHECKED_COLLECTION).bulkWrite(ops as any);
+}

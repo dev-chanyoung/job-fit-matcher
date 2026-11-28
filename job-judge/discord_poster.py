@@ -49,8 +49,8 @@ DISCORD_MAX_EMBEDS_PER_MESSAGE = 10
 DISCORD_MESSAGE_CHAR_BUDGET = 5500
 EMBED_COLOR = 0x5865F2
 
-SOURCE_LABELS = {"jasoseol": "자소설닷컴", "saramin": "사람인"}
-SOURCE_ORDER = ["jasoseol", "saramin"]
+SOURCE_LABELS = {"jasoseol": "자소설닷컴", "saramin": "사람인", "jobalio": "잡알리오"}
+SOURCE_ORDER = ["jasoseol", "saramin", "jobalio"]
 TIER_ORDER = VALID_TIERS  # ("적합", "애매", "부적합")
 TIER_EMOJI = {"적합": "✅", "애매": "🤔", "부적합": "❌"}
 UNKNOWN_SIZE = "규모 미상"

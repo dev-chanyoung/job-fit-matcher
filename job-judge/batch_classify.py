@@ -52,8 +52,10 @@ for _stream in (sys.stdout, sys.stderr):
 app = typer.Typer()
 
 # 소스 간 중복 회사 제거 시 남길 소스의 우선순위 (2026-09-22 사용자 요청: 자소설닷컴 우선).
-# 숫자가 작을수록 우선.
-_SOURCE_PRIORITY = {"jasoseol": 0, "saramin": 1}
+# 숫자가 작을수록 우선. 잡알리오(2026-11-28 추가)는 공공기관 공고만 올라오는 공식 시스템이라
+# 같은 기관이 자소설닷컴/사람인에도 있으면 잡알리오 쪽을 남긴다 -- 사기업은 잡알리오에 없으므로
+# 자소설닷컴/사람인 사이의 기존 순서는 그대로다.
+_SOURCE_PRIORITY = {"jobalio": 0, "jasoseol": 1, "saramin": 2}
 _PAREN_RE = re.compile(r"\([^)]*\)")
 _CORP_DESIGNATOR_RE = re.compile(r"㈜|주식회사|그룹|\s+")
 

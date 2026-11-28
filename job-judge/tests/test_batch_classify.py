@@ -132,6 +132,17 @@ def test_dedupe_cross_source_prefers_jasoseol():
     assert kept_urls == {"https://jasoseol.com/x", "https://www.saramin.co.kr/z"}
 
 
+def test_dedupe_cross_source_prefers_jobalio_for_public_institutions():
+    results = [
+        {"url": "https://jasoseol.com/x", "company": "A공사", "title": "신입직원 채용", "source": "jasoseol", "tier": "적합", "reason": "r", "size": "공기업"},
+        {"url": "https://job.alio.go.kr/recruitview.do?idx=1", "company": "A공사", "title": "신입직원 채용", "source": "jobalio", "tier": "적합", "reason": "r", "size": "공기업"},
+    ]
+
+    kept = batch_classify._dedupe_cross_source(results)
+
+    assert [item["url"] for item in kept] == ["https://job.alio.go.kr/recruitview.do?idx=1"]
+
+
 def test_dedupe_cross_source_keeps_role_specific_saramin_listing():
     """A saramin listing naming an actual role is NOT the same posting as a
     jasoseol company-wide bundle -- both should reach Discord (2026-09-23

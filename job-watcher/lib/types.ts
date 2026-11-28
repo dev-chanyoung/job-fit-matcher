@@ -1,11 +1,11 @@
 // A job posting, normalized to the same shape regardless of which site it
-// came from. Each site module (lib/jasoseol.ts, lib/saramin.ts) is
+// came from. Each site module (lib/jasoseol.ts, lib/saramin.ts, lib/jobalio.ts) is
 // responsible for mapping its own raw response into this shape -- nothing
 // downstream (discord.ts, mongo.ts, api/check-postings.ts) needs to know
 // which site a posting came from.
 export interface Posting {
   id: number;
-  source: "jasoseol" | "saramin";
+  source: "jasoseol" | "saramin" | "jobalio";
   url: string;
   name: string;
   title: string;

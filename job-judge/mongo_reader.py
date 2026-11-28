@@ -32,6 +32,7 @@ VALID_SIZES = ("대기업", "중견기업", "공기업", "중소기업")
 _SOURCE_HOSTS = {
     "jasoseol.com": "jasoseol",
     "saramin.co.kr": "saramin",
+    "job.alio.go.kr": "jobalio",
 }
 
 

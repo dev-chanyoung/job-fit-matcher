@@ -121,6 +121,7 @@ export async function sendDiscordNotification(
 const SOURCE_LABELS: Record<Posting["source"], string> = {
   jasoseol: "자소설닷컴",
   saramin: "사람인",
+  jobalio: "잡알리오",
 };
 
 // 사이트별로 별도 Discord 메시지를 보낸다 (2026-09-22 사용자 요청 -- 어느

@@ -5,5 +5,10 @@
       "path": "/api/check-postings",
       "schedule": "0 0 * * *"
     }
-  ]
+  ],
+  "functions": {
+    "api/check-postings.ts": {
+      "maxDuration": 60
+    }
+  }
 }

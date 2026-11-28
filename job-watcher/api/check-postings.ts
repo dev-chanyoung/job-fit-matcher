@@ -1,5 +1,5 @@
 // Vercel Cron entry point -- discovers postings newly listed across the
-// watched sites (currently jasoseol.com and saramin.co.kr) since the last
+// watched sites (currently jasoseol.com, saramin.co.kr and job.alio.go.kr) since the last
 // run and notifies via Discord. Deliberately does NOT run any hard-filter/
 // evaluation logic: this is a discovery layer only, the user reviews the
 // Discord message and evaluates whichever links they care about separately
@@ -14,7 +14,13 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { notifyBySource } from "../lib/discord.js";
 import * as jasoseol from "../lib/jasoseol.js";
-import { loadSeenUrls, upsertSeenEntries } from "../lib/mongo.js";
+import * as jobalio from "../lib/jobalio.js";
+import {
+  loadJobalioChecked,
+  loadSeenUrls,
+  upsertJobalioChecked,
+  upsertSeenEntries,
+} from "../lib/mongo.js";
 import { companyAlreadyTracked, seedFromNotion } from "../lib/notion.js";
 import * as saramin from "../lib/saramin.js";
 import type { Posting, SeenEntry } from "../lib/types.js";
@@ -27,6 +33,15 @@ function isAuthorized(request: VercelRequest): boolean {
   return request.headers.authorization === `Bearer ${cronSecret}`;
 }
 
+// 잡알리오는 목록 전체에서 상세 페이지를 열어 전산 관련 단서가 있는 공고만 남긴다.
+// 확인 결과는 따로 저장해서 같은 공고의 상세 페이지를 매일 다시 열지 않는다.
+async function fetchJobalio(): Promise<Posting[]> {
+  const checked = await loadJobalioChecked();
+  const { postings, newlyChecked } = await jobalio.fetchItPostings(checked);
+  await upsertJobalioChecked(newlyChecked);
+  return postings;
+}
+
 // 사이트 하나가 일시적으로 깨져도(마크업 변경, 네트워크 오류 등) 다른 사이트
 // 알림까지 전부 막히지 않게, 사이트별로 개별 시도하고 실패를 따로 기록한다.
 async function fetchAllSources(): Promise<{
@@ -36,6 +51,7 @@ async function fetchAllSources(): Promise<{
   const sources: { name: string; fetch: () => Promise<Posting[]> }[] = [
     { name: "jasoseol", fetch: () => jasoseol.fetchAllWatchedPostings() },
     { name: "saramin", fetch: () => saramin.fetchAllPostings() },
+    { name: "jobalio", fetch: fetchJobalio },
   ];
 
   const results = await Promise.allSettled(sources.map((s) => s.fetch()));

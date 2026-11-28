@@ -77,6 +77,9 @@ class TestSourceFromUrl:
     def test_unknown_host(self):
         assert source_from_url("https://example.com/job/1") == "기타"
 
+    def test_jobalio_url(self):
+        assert source_from_url("https://job.alio.go.kr/recruitview.do?idx=307550") == "jobalio"
+
 
 class TestFetchCandidates:
     def test_returns_unclassified_seen_postings(self):
