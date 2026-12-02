@@ -247,6 +247,15 @@
 - **후보 소스**: `job-watcher`가 `job_watcher.seen_postings`(MongoDB, URL이 `_id`)에 신규 공고를
   적어둔다. `job-judge`는 여기서 **읽기만** 하고, 같은 DB의 `job_judge_classified` 컬렉션에 자기
   상태만 쓴다 — `job-watcher`의 컬렉션은 절대 건드리지 않는다.
+  **예외: 자소설닷컴 (2026-12-02 사용자 요청)**: 2026-11-24부터 자소설닷컴(Cloudflare)이 Node의
+  `fetch`를 403으로 막아 job-watcher(Vercel)가 자소설닷컴을 못 가져온다(curl·Python urllib는 200).
+  그래서 자소설닷컴 수집을 `jasoseol_fetcher.py`로 옮겼다. `candidates`가 후보를 조회하기 직전에
+  `jasoseol_fetcher.sync()`를 불러 자소설닷컴 검색 결과 중 `seen_postings`에 없는 URL만
+  `$setOnInsert`로 넣는다(`first_seen`/`company`/`title`, job-watcher와 같은 모양). 이미 있는 문서나
+  다른 사이트 문서는 건드리지 않는다. 수집이 실패해도 사람인·잡알리오 후보 조회는 계속하고, 훅에서는
+  조용히 넘어간다. 수집 없이 쌓인 후보만 보려면 `--skip-jasoseol`. 자소설닷컴 신규 공고는 job-watcher처럼
+  원본 그대로 Discord에 따로 알리지 않고, 1차 분류 결과로만 Discord에 나간다. 자소설닷컴은 세션을
+  열거나 `candidates`를 돌릴 때만 수집되므로, 며칠 세션을 안 열면 그 사이 마감된 공고는 못 본다.
 - **SessionStart 훅**: `python batch_classify.py candidates --json-hook`이 `seen_postings`에는
   있지만 `job_judge_classified`에는 없는(=아직 1차 분류 안 된) 공고가 있으면 세션 컨텍스트로 알려준다
   (`.claude/settings.json`, essay_keywords.py 훅과 같은 패턴). `MONGODB_URI`가 로컬에 아직 없거나

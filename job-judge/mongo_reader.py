@@ -9,6 +9,11 @@ with {first_seen, company, title}. job-judge owns a separate
 state (which postings this workflow has already classified) -- writing there
 never touches job-watcher's collection, so the two projects can't step on
 each other's data.
+
+Exception (2026-12-02): jasoseol.com is no longer fetched by job-watcher --
+its Cloudflare front rejects Node's fetch -- so jasoseol_fetcher.py inserts
+new jasoseol.com URLs into seen_postings itself ($setOnInsert only, never
+touching existing or other-site documents).
 """
 
 import os

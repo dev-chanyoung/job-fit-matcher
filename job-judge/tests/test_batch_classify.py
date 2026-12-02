@@ -19,6 +19,12 @@ import mongo_reader  # noqa: E402
 
 runner = CliRunner()
 
+
+@pytest.fixture(autouse=True)
+def _no_jasoseol_fetch(monkeypatch):
+    """candidates가 실제 자소설닷컴/MongoDB에 접속하지 않게 막는다."""
+    monkeypatch.setattr(batch_classify.jasoseol_fetcher, "sync", lambda: [])
+
 _RESULTS = [
     {
         "url": "https://jasoseol.com/a",
@@ -326,3 +332,33 @@ def test_expire_command_survives_notion_failure(monkeypatch):
 
     assert result.exit_code == 0
     assert "건너뜀" in result.output
+
+
+def test_candidates_continues_when_jasoseol_sync_fails(monkeypatch):
+    def _raise():
+        raise RuntimeError("HTTP 403")
+
+    monkeypatch.setattr(batch_classify.jasoseol_fetcher, "sync", _raise)
+    monkeypatch.setattr(
+        batch_classify.mongo_reader,
+        "fetch_candidates",
+        lambda: [{"url": "https://www.saramin.co.kr/x", "company": "B사", "title": "서버", "source": "saramin", "first_seen": "2026-12-02"}],
+    )
+
+    result = runner.invoke(batch_classify.app, ["candidates", "--json-hook"])
+
+    assert result.exit_code == 0
+    assert "B사" in json.loads(result.output)["hookSpecificOutput"]["additionalContext"]
+
+
+def test_candidates_skip_jasoseol_does_not_fetch(monkeypatch):
+    def _fail():
+        raise AssertionError("sync should not be called")
+
+    monkeypatch.setattr(batch_classify.jasoseol_fetcher, "sync", _fail)
+    monkeypatch.setattr(batch_classify.mongo_reader, "fetch_candidates", lambda: [])
+
+    result = runner.invoke(batch_classify.app, ["candidates", "--skip-jasoseol"])
+
+    assert result.exit_code == 0
+    assert "신규 후보 없음" in result.output

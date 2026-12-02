@@ -1,6 +1,8 @@
 // Vercel Cron entry point -- discovers postings newly listed across the
-// watched sites (currently jasoseol.com, saramin.co.kr and job.alio.go.kr) since the last
-// run and notifies via Discord. Deliberately does NOT run any hard-filter/
+// watched sites (currently saramin.co.kr and job.alio.go.kr) since the last
+// run and notifies via Discord. jasoseol.com moved to job-judge/jasoseol_fetcher.py
+// on 2026-12-02: its Cloudflare front started rejecting Node's fetch with 403
+// (curl/Python get 200), so it is fetched locally before each 1차 분류 run. Deliberately does NOT run any hard-filter/
 // evaluation logic: this is a discovery layer only, the user reviews the
 // Discord message and evaluates whichever links they care about separately
 // (same split as job-judge/jasoseol_watcher.py, the local prototype this
@@ -13,7 +15,6 @@
 // independently until that's specifically asked for.
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { notifyBySource } from "../lib/discord.js";
-import * as jasoseol from "../lib/jasoseol.js";
 import * as jobalio from "../lib/jobalio.js";
 import {
   loadJobalioChecked,
@@ -49,7 +50,6 @@ async function fetchAllSources(): Promise<{
   sourceErrors: Record<string, string>;
 }> {
   const sources: { name: string; fetch: () => Promise<Posting[]> }[] = [
-    { name: "jasoseol", fetch: () => jasoseol.fetchAllWatchedPostings() },
     { name: "saramin", fetch: () => saramin.fetchAllPostings() },
     { name: "jobalio", fetch: fetchJobalio },
   ];

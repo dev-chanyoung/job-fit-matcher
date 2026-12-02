@@ -15,7 +15,9 @@ recording tiers, and formatting/sending the Discord message. The judgment
 itself (what tier a posting belongs in, and why) is the Claude Code session's
 job, same division of labor as essay_keywords.py's check/apply split.
 
-  1. `candidates` -- lists postings job-watcher has seen that this workflow
+  1. `candidates` -- first pulls new jasoseol.com postings into
+     seen_postings (jasoseol_fetcher.sync -- job-watcher can't reach that site
+     since 2026-11-24, see that module), then lists postings this workflow
      hasn't classified yet (via mongo_reader.fetch_candidates). Run manually,
      or wired into a SessionStart hook (--json-hook) so a session notices
      them at start.
@@ -42,6 +44,7 @@ from pathlib import Path
 import typer
 
 import discord_poster
+import jasoseol_fetcher
 import mongo_reader
 import notion_writer
 
@@ -198,8 +201,24 @@ def candidates(
         "--json-hook",
         help="SessionStart 훅용: 후보가 있을 때만 hookSpecificOutput.additionalContext JSON 출력",
     ),
+    skip_jasoseol: bool = typer.Option(
+        False,
+        "--skip-jasoseol",
+        help="자소설닷컴 신규 공고 수집을 건너뛰고 이미 쌓인 후보만 조회",
+    ),
 ):
     """List postings job-watcher has seen that haven't been 1차 분류 yet."""
+    if not skip_jasoseol:
+        # 자소설닷컴은 job-watcher(Node)가 403으로 막혀 여기서 직접 가져온다. 실패해도
+        # 사람인·잡알리오 후보 조회는 계속한다. 훅에서는 세션 시작을 막지 않도록 조용히 넘어가고,
+        # 직접 실행했을 때만 결과/실패를 보여준다.
+        try:
+            added = jasoseol_fetcher.sync()
+            if not json_hook:
+                typer.echo(f"자소설닷컴 신규 {len(added)}건을 후보에 추가했습니다.")
+        except Exception as exc:
+            if not json_hook:
+                typer.echo(f"자소설닷컴 수집 실패 (나머지 후보는 계속 조회): {exc}", err=True)
     try:
         items = mongo_reader.fetch_candidates()
     except Exception:

@@ -12,7 +12,7 @@
 - **job-judge** (하드필터 + 정성평가): Python 3, Pydantic, Typer (평가는 Claude Code 세션이 수행하고, Anthropic SDK 호출 경로는 API 키를 쓸 때를 위한 대체 경로), 헤드리스 Edge/Chrome (JS로 그려지거나 이미지로 된 공고 본문 열람)
 - **Storage:** MongoDB Atlas (공고 상태 추적), Notion API (결과 트래커)
 - **Notification:** Discord Webhook / Embeds
-- **Test:** pytest (170 tests), vitest (36 tests) — 전부 mock 기반
+- **Test:** pytest (195 tests), vitest (47 tests) — 전부 mock 기반
 
 <br>
 
@@ -20,12 +20,13 @@
 ```mermaid
 flowchart LR
     subgraph "job-watcher (Vercel Cron, 매일 09:00 KST)"
-        Sites["자소설닷컴 / 사람인"] -->|fetch & parse| Watcher[check-postings]
+        Sites["사람인 / 잡알리오"] -->|fetch & parse| Watcher[check-postings]
         Watcher -->|신규 여부 확인| Mongo1[(MongoDB\nseen_postings)]
         Watcher -->|신규 공고| Discord1[Discord Webhook]
     end
 
     subgraph "job-judge (세션 시작 시 1차 분류)"
+        Jasoseol["자소설닷컴"] -->|jasoseol_fetcher| Mongo1
         Mongo1 -->|미분류 후보 조회| Classify[batch_classify]
         Classify -->|세션이 hard_filter 호출| HF1[hard_filter]
         HF1 -->|적합/애매/부적합| Discord2[Discord 등급별 알림]
@@ -40,7 +41,7 @@ flowchart LR
     end
 ```
 
-1. **발견 (job-watcher):** Vercel Cron이 매일 자소설닷컴(공기업·기타 업종 포함)·사람인(직무 카테고리 12종)을 파싱해 신규 공고만 MongoDB로 중복 제거 후 Discord로 알림 (LLM 호출 없이 전부 결정론적 코드)
+1. **발견 (job-watcher):** Vercel Cron이 매일 사람인(직무 카테고리 12종)·잡알리오(전산 단서가 있는 공공기관 공고)를 파싱해 신규 공고만 MongoDB로 중복 제거 후 Discord로 알림 (LLM 호출 없이 전부 결정론적 코드). 자소설닷컴(공기업·기타 업종 포함)은 Cloudflare가 Node 요청을 막아 job-judge가 1차 분류 직전에 Python으로 가져와 같은 컬렉션에 넣는다
 2. **1차 분류 (job-judge, 세션 시작 훅):** 쌓인 신규 공고를 Claude Code 세션이 `hard_filter`를 호출해 먼저 거르고, 나머지만 `profile.md`와 가볍게 대조해 적합/애매/부적합 3단계로 재정리
 3. **정식 평가 (job-judge, 지원 검토 시):** 하드필터를 통과한 공고만 5개 항목(필수요건/기술스택/업무내용/우대사항/도메인) 가중 배점으로 정성평가하고, 근거(evidence)를 Notion 페이지 본문에 기록
 
